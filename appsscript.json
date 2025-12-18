@@ -1,0 +1,24 @@
+{
+"timeZone": "Asia/Seoul",
+"exceptionLogging": "STACKDRIVER",
+"urlFetchWhitelist": [
+"https://www.googleapis.com/*"
+],
+"oauthScopes": [
+"https://www.googleapis.com/auth/gmail.readonly",
+"https://www.googleapis.com/auth/gmail.addons.execute",
+"https://www.googleapis.com/auth/script.external_request",
+"https://www.googleapis.com/auth/drive.appdata"
+],
+"addOns": {
+"common": {
+"name": "Gm12n",
+"logoUrl": "https://www.gstatic.com/images/branding/product/1x/gmail_48dp.png"
+},
+"gmail": {
+"contextualTriggers": [
+{ "unconditional": {}, "onTriggerFunction": "buildAddOn" }
+]
+}
+}
+}
