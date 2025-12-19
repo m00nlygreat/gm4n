@@ -306,6 +306,25 @@ function requestFormCard(req, options) {
 
   var body = CardService.newCardSection().setHeader('Body');
 
+  if ((req.method || 'POST') === 'POST') {
+    body.addWidget(
+      CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.CHECK_BOX)
+        .setFieldName('attachmentsEnabled')
+        .setTitle('첨부파일 (files[])')
+        .setOnChangeAction(
+          CardService.newAction()
+            .setFunctionName('onConfigChange')
+            .setParameters({ id: req.id || '' })
+        )
+        .addItem('포함', '1', Boolean(req.attachmentsEnabled))
+    );
+  } else {
+    body.addWidget(
+      CardService.newTextParagraph().setText('GET 요청은 첨부파일을 지원하지 않습니다.')
+    );
+  }
+
   body.addWidget(
     CardService.newTextInput()
       .setFieldName('bodyTemplate')
@@ -392,6 +411,7 @@ function saveRequest(e) {
   var summaryParts = [];
   if (req.authType && req.authType !== 'none') summaryParts.push('인증: ' + req.authType);
   if (req.headersEnabled && req.headersTemplate) summaryParts.push('추가 헤더 있음');
+  if (req.attachmentsEnabled) summaryParts.push('첨부파일 포함');
   if (req.bodyTemplate) summaryParts.push('Body 템플릿 있음');
   if (!summaryParts.length) summaryParts.push('설정 없음');
   var summary = summaryParts.join(', ');
@@ -531,6 +551,13 @@ function buildRequestFromFormInput_(e, baseReq) {
     headersEnabled = form.headersEnabled === '1';
   }
 
+  var attachmentsEnabled = false;
+  if (form.attachmentsEnabled && Array.isArray(form.attachmentsEnabled)) {
+    attachmentsEnabled = form.attachmentsEnabled.indexOf('1') !== -1;
+  } else if (form.attachmentsEnabled && typeof form.attachmentsEnabled === 'string') {
+    attachmentsEnabled = form.attachmentsEnabled === '1';
+  }
+
   var req = baseReq || {};
   req.id = req.id || '';
 
@@ -548,6 +575,8 @@ function buildRequestFromFormInput_(e, baseReq) {
   req.headersEnabled = headersEnabled;
   if (form.headersTemplate != null) req.headersTemplate = String(form.headersTemplate);
 
+  req.attachmentsEnabled = attachmentsEnabled;
+
   if (form.bodyTemplate != null) req.bodyTemplate = String(form.bodyTemplate);
 
   req.name = req.name || '';
@@ -561,6 +590,7 @@ function buildRequestFromFormInput_(e, baseReq) {
   req.authBasicPassword = req.authBasicPassword || '';
   req.headersTemplate = req.headersTemplate || '';
   req.bodyTemplate = req.bodyTemplate || '';
+  req.attachmentsEnabled = Boolean(req.attachmentsEnabled);
 
   return req;
 }
@@ -1259,7 +1289,7 @@ function executeRequest(e) {
   var headersResult = renderHeadersTemplate_(req, vars);
   var body = req.bodyTemplate ? renderTemplate_(req.bodyTemplate, vars) : '';
 
-  var resultText = runHttpRequest_(req, headersResult, body);
+  var resultText = runHttpRequest_(req, headersResult, body, vars);
 
   return CardService.newActionResponseBuilder()
     .setNavigation(
@@ -1270,7 +1300,7 @@ function executeRequest(e) {
     .build();
 }
 
-function runHttpRequest_(req, headersResult, body) {
+function runHttpRequest_(req, headersResult, body, vars) {
   if (headersResult && headersResult.warnings && headersResult.warnings.length) {
     // Keep going, but include warnings in the output.
   }
@@ -1292,19 +1322,43 @@ function runHttpRequest_(req, headersResult, body) {
   };
 
   if (method === 'POST') {
+    var wantsAttachments = Boolean(req.attachmentsEnabled);
     var payload = body || '';
-    if (payload) options.payload = payload;
 
-    var hasContentType = false;
-    for (var k in headers) {
-      if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
-      if (String(k).toLowerCase() === 'content-type') {
-        hasContentType = true;
-        break;
+    if (wantsAttachments) {
+      var messageId = '';
+      if (vars && (vars.messageId || vars['gmail.messageId'])) {
+        messageId = String(vars.messageId || vars['gmail.messageId']);
       }
-    }
-    if (!hasContentType && payload) {
-      options.contentType = 'application/json; charset=utf-8';
+
+      var files = [];
+      if (messageId) {
+        try {
+          var msg = GmailApp.getMessageById(messageId);
+          files = msg.getAttachments({ includeInlineImages: false, includeAttachments: true }) || [];
+        } catch (err) {
+          return '[오류] 첨부파일을 불러오지 못했습니다: ' + String(err && err.message ? err.message : err);
+        }
+      }
+
+      var mp = buildMultipartRequest_(payload, files);
+      options.payload = mp.payload;
+      options.contentType = mp.contentType;
+      options.headers = stripContentTypeHeader_(headers);
+    } else {
+      if (payload) options.payload = payload;
+
+      var hasContentType = false;
+      for (var k in headers) {
+        if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
+        if (String(k).toLowerCase() === 'content-type') {
+          hasContentType = true;
+          break;
+        }
+      }
+      if (!hasContentType && payload) {
+        options.contentType = 'application/json; charset=utf-8';
+      }
     }
   }
 
@@ -1381,5 +1435,65 @@ function normalizeRequest_(req) {
     req.authBasicPassword = '';
   }
   if (!req.headersEnabled) req.headersTemplate = '';
+  if ((req.method || 'POST').toUpperCase() !== 'POST') req.attachmentsEnabled = false;
+  req.attachmentsEnabled = Boolean(req.attachmentsEnabled);
   return req;
+}
+
+function stripContentTypeHeader_(headers) {
+  var out = {};
+  for (var k in headers) {
+    if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
+    if (String(k).toLowerCase() === 'content-type') continue;
+    out[k] = headers[k];
+  }
+  return out;
+}
+
+function buildMultipartRequest_(bodyText, blobs) {
+  var boundary = 'gm4n_' + Utilities.getUuid().replace(/-/g, '');
+  var crlf = '\r\n';
+
+  var bytes = [];
+  function pushString(s) {
+    var b = Utilities.newBlob(String(s)).getBytes();
+    for (var i = 0; i < b.length; i++) bytes.push(b[i]);
+  }
+  function pushBytes(arr) {
+    for (var i = 0; i < arr.length; i++) bytes.push(arr[i]);
+  }
+
+  // Text part: body
+  pushString('--' + boundary + crlf);
+  pushString('Content-Disposition: form-data; name="body"' + crlf);
+  pushString('Content-Type: application/json; charset=utf-8' + crlf + crlf);
+  pushString(String(bodyText || ''));
+  pushString(crlf);
+
+  // File parts: files[]
+  blobs = blobs || [];
+  for (var i = 0; i < blobs.length; i++) {
+    var blob = blobs[i];
+    if (!blob) continue;
+    var filename = String(blob.getName ? blob.getName() : '') || ('file_' + (i + 1));
+    var mime = String(blob.getContentType ? blob.getContentType() : '') || 'application/octet-stream';
+
+    pushString('--' + boundary + crlf);
+    pushString(
+      'Content-Disposition: form-data; name="files[]"; filename="' +
+        filename.replace(/"/g, '') +
+        '"' +
+        crlf
+    );
+    pushString('Content-Type: ' + mime + crlf + crlf);
+    pushBytes(blob.getBytes());
+    pushString(crlf);
+  }
+
+  pushString('--' + boundary + '--' + crlf);
+
+  return {
+    contentType: 'multipart/form-data; boundary=' + boundary,
+    payload: bytes
+  };
 }
