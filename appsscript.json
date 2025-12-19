@@ -2,8 +2,22 @@
 "timeZone": "Asia/Seoul",
 "exceptionLogging": "STACKDRIVER",
 "urlFetchWhitelist": [
-"https://www.googleapis.com/*"
+"https://www.googleapis.com/drive/v2/",
+"https://www.googleapis.com/drive/v3/",
+"https://www.googleapis.com/upload/drive/v2/",
+"https://www.googleapis.com/upload/drive/v3/",
+"https://n8n.lists.name/",
+"https://hook.eu1.make.com/"
 ],
+"dependencies": {
+"enabledAdvancedServices": [
+{
+"userSymbol": "Drive",
+"serviceId": "drive",
+"version": "v2"
+}
+]
+},
 "oauthScopes": [
 "https://www.googleapis.com/auth/gmail.readonly",
 "https://www.googleapis.com/auth/gmail.addons.execute",
@@ -12,7 +26,7 @@
 ],
 "addOns": {
 "common": {
-"name": "Gm12n",
+"name": "Gm4n",
 "logoUrl": "https://www.gstatic.com/images/branding/product/1x/gmail_48dp.png"
 },
 "gmail": {

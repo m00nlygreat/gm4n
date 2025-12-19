@@ -1,0 +1,55 @@
+# Gm4n UI 구조 (CardService)
+
+- `Home.RequestListScreen` (요청 목록/홈)
+  - `Home.Header`
+  - `Home.ThreadContextSection`
+    - `Home.RefreshButton`
+  - `Home.RequestListSection`
+    - `Home.RequestItem`
+      - `Home.RequestExecuteButton`
+      - `Home.RequestEditButton`
+  - `Home.FooterSection`
+    - `Home.CreateRequestButton`
+
+- `Request.EditScreen` (요청 생성/편집)
+  - `Edit.BasicSection`
+    - `Edit.NameInput`
+    - `Edit.MethodRadio`
+    - `Edit.EndpointInput`
+  - `Edit.AuthHeaderSection`
+    - `Edit.AuthTypeDropdown`
+    - `Edit.HeadersEnabledCheckbox`
+    - `authType==='bearer' ? Edit.AuthBearerTokenInput`
+    - `authType==='apiKeyHeader' ?`
+      - `Edit.AuthApiKeyHeaderNameInput`
+      - `Edit.AuthApiKeyValueInput`
+    - `authType==='basic' ?`
+      - `Edit.AuthBasicUsernameInput`
+      - `Edit.AuthBasicPasswordInput`
+    - `headersEnabled ? Edit.HeadersTemplateInput`
+  - `Edit.BodySection`
+    - `Edit.BodyTemplateInput`
+  - `Edit.PreviewSection` (옵션)
+  - `Edit.ExecutionResultSection` (옵션, 현재 미사용)
+  - `Edit.ActionSection`
+    - `Edit.SaveButton`
+    - `Edit.DeleteButton` (편집 시)
+    - `Edit.CancelButton`
+
+- `Request.ExecuteScreen` (실행: 스레드 메시지 선택/미리보기/실행)
+  - `Execute.InfoSection`
+  - `Execute.MessageSelectSection`
+    - `Execute.MessageRadio` (`execMessageId`)
+  - `Execute.ActionSection`
+    - `Execute.PreviewButton`
+    - `Execute.RunButton`
+    - `Execute.EditButton`
+    - `Execute.BackButton`
+  - `Execute.PreviewSection` (옵션)
+  - `Execute.ExecutionResultSection` (옵션)
+
+- `Request.DeleteConfirmScreen` (삭제 확인)
+  - `DeleteConfirm.MessageSection`
+  - `DeleteConfirm.ActionSection`
+    - (확인) `DeleteConfirm.DeleteButton`
+    - (취소) `DeleteConfirm.CancelButton`
