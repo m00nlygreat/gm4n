@@ -210,6 +210,11 @@ function requestFormCard(req, options) {
       .setType(CardService.SelectionInputType.RADIO_BUTTON)
       .setFieldName('method')
       .setTitle('HTTP Method')
+      .setOnChangeAction(
+        CardService.newAction()
+          .setFunctionName('onConfigChange')
+          .setParameters({ id: req.id || '' })
+      )
       .addItem('GET', 'GET', req.method === 'GET')
       .addItem('POST', 'POST', !req.method || req.method === 'POST')
   );
@@ -304,9 +309,9 @@ function requestFormCard(req, options) {
     );
   }
 
-  var body = CardService.newCardSection().setHeader('Body');
-
+  var body = null;
   if ((req.method || 'POST') === 'POST') {
+    body = CardService.newCardSection().setHeader('Body');
     body.addWidget(
       CardService.newSelectionInput()
         .setType(CardService.SelectionInputType.CHECK_BOX)
@@ -319,22 +324,18 @@ function requestFormCard(req, options) {
         )
         .addItem('포함', '1', Boolean(req.attachmentsEnabled))
     );
-  } else {
+
     body.addWidget(
-      CardService.newTextParagraph().setText('GET 요청은 첨부파일을 지원하지 않습니다.')
+      CardService.newTextInput()
+        .setFieldName('bodyTemplate')
+        .setTitle('Body Template (Input)')
+        .setHint(
+          '변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}} (gmail. 생략 가능)'
+        )
+        .setMultiline(true)
+        .setValue(req.bodyTemplate || (isEdit ? '' : '{"subject":"{{subject}}"}'))
     );
   }
-
-  body.addWidget(
-    CardService.newTextInput()
-      .setFieldName('bodyTemplate')
-      .setTitle('Body Template (Input)')
-      .setHint(
-        '변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}} (gmail. 생략 가능)'
-      )
-      .setMultiline(true)
-      .setValue(req.bodyTemplate || (isEdit ? '' : '{"subject":"{{subject}}"}'))
-  );
 
   var previewSection = null;
   if (options.previewBody != null) {
@@ -393,7 +394,7 @@ function requestFormCard(req, options) {
 
   card.addSection(basic);
   card.addSection(auth);
-  card.addSection(body);
+  if (body) card.addSection(body);
   if (previewSection) card.addSection(previewSection);
   if (executionSection) card.addSection(executionSection);
   card.addSection(actions);
