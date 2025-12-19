@@ -309,6 +309,21 @@ function requestFormCard(req, options) {
     );
   }
 
+  var query = null;
+  if ((req.method || 'POST') === 'GET') {
+    query = CardService.newCardSection().setHeader('Query');
+    query.addWidget(
+      CardService.newTextInput()
+        .setFieldName('queryTemplate')
+        .setTitle('Query Template (Input)')
+        .setHint(
+          '1줄 1개: key=value (value는 자동 URL 인코딩) · 변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}}'
+        )
+        .setMultiline(true)
+        .setValue(req.queryTemplate || '')
+    );
+  }
+
   var body = null;
   if ((req.method || 'POST') === 'POST') {
     body = CardService.newCardSection().setHeader('Body');
@@ -394,6 +409,7 @@ function requestFormCard(req, options) {
 
   card.addSection(basic);
   card.addSection(auth);
+  if (query) card.addSection(query);
   if (body) card.addSection(body);
   if (previewSection) card.addSection(previewSection);
   if (executionSection) card.addSection(executionSection);
@@ -434,7 +450,7 @@ function previewBody(e) {
   var renderedHeadersResult = renderHeadersTemplate_(req, vars);
   var renderedBody = req.bodyTemplate ? renderTemplate_(req.bodyTemplate, vars) : '';
 
-  var previewText = buildPreviewText_(req, renderedHeadersResult, renderedBody, vars._error);
+  var previewText = buildPreviewText_(req, renderedHeadersResult, renderedBody, vars, vars._error);
 
   return CardService.newActionResponseBuilder()
     .setNavigation(
@@ -459,7 +475,7 @@ function previewExecute(e) {
   var vars = gmailVarsFromEvent_(e);
   var renderedHeadersResult = renderHeadersTemplate_(req, vars);
   var renderedBody = req.bodyTemplate ? renderTemplate_(req.bodyTemplate, vars) : '';
-  var previewText = buildPreviewText_(req, renderedHeadersResult, renderedBody, vars._error);
+  var previewText = buildPreviewText_(req, renderedHeadersResult, renderedBody, vars, vars._error);
 
   return CardService.newActionResponseBuilder()
     .setNavigation(
@@ -565,6 +581,7 @@ function buildRequestFromFormInput_(e, baseReq) {
   if (form.name != null) req.name = String(form.name);
   if (form.method != null) req.method = String(form.method);
   if (form.endpoint != null) req.endpoint = String(form.endpoint);
+  if (form.queryTemplate != null) req.queryTemplate = String(form.queryTemplate);
 
   if (form.authType != null) req.authType = String(form.authType);
   if (form.authBearerToken != null) req.authBearerToken = String(form.authBearerToken);
@@ -591,6 +608,7 @@ function buildRequestFromFormInput_(e, baseReq) {
   req.authBasicPassword = req.authBasicPassword || '';
   req.headersTemplate = req.headersTemplate || '';
   req.bodyTemplate = req.bodyTemplate || '';
+  req.queryTemplate = req.queryTemplate || '';
   req.attachmentsEnabled = Boolean(req.attachmentsEnabled);
 
   return req;
@@ -1240,12 +1258,16 @@ function mergeHeaders_(a, b) {
   return a;
 }
 
-function buildPreviewText_(req, renderedHeadersResult, renderedBody, errorMessage) {
+function buildPreviewText_(req, renderedHeadersResult, renderedBody, vars, errorMessage) {
   var parts = [];
   if (errorMessage) parts.push('[주의] ' + errorMessage);
 
   parts.push('Method: ' + (req.method || ''));
-  parts.push('Endpoint: ' + (req.endpoint || ''));
+  if ((req.method || '').toUpperCase() === 'GET' && req.queryTemplate) {
+    parts.push('Endpoint: ' + buildUrlWithQuery_(req.endpoint || '', req.queryTemplate, vars || {}).url);
+  } else {
+    parts.push('Endpoint: ' + (req.endpoint || ''));
+  }
   parts.push('AuthType: ' + (renderedHeadersResult.authType || 'none'));
 
   if (renderedHeadersResult.warnings && renderedHeadersResult.warnings.length) {
@@ -1306,14 +1328,21 @@ function runHttpRequest_(req, headersResult, body, vars) {
     // Keep going, but include warnings in the output.
   }
 
+  var method = String(req.method || 'POST').toUpperCase();
+  if (method !== 'GET' && method !== 'POST') return '[오류] 지원하지 않는 method: ' + method;
+
   var url = String(req.endpoint || '').trim();
   if (!url) return '[오류] Endpoint URL이 비어있습니다.';
   if (url.indexOf('http://') !== 0 && url.indexOf('https://') !== 0) {
     return '[오류] Endpoint URL은 http(s):// 로 시작해야 합니다: ' + url;
   }
 
-  var method = String(req.method || 'POST').toUpperCase();
-  if (method !== 'GET' && method !== 'POST') return '[오류] 지원하지 않는 method: ' + method;
+  var queryWarnings = [];
+  if (method === 'GET' && req.queryTemplate) {
+    var built = buildUrlWithQuery_(url, req.queryTemplate, vars);
+    url = built.url;
+    queryWarnings = built.warnings;
+  }
 
   var headers = (headersResult && headersResult.headers) ? headersResult.headers : {};
   var options = {
@@ -1372,6 +1401,11 @@ function runHttpRequest_(req, headersResult, body, vars) {
     if (headersResult && headersResult.warnings && headersResult.warnings.length) {
       headerLines.push('Warnings:');
       for (var i = 0; i < headersResult.warnings.length; i++) headerLines.push('- ' + headersResult.warnings[i]);
+      headerLines.push('');
+    }
+    if (queryWarnings && queryWarnings.length) {
+      headerLines.push('Warnings:');
+      for (var q = 0; q < queryWarnings.length; q++) headerLines.push('- ' + queryWarnings[q]);
       headerLines.push('');
     }
 
@@ -1438,7 +1472,58 @@ function normalizeRequest_(req) {
   if (!req.headersEnabled) req.headersTemplate = '';
   if ((req.method || 'POST').toUpperCase() !== 'POST') req.attachmentsEnabled = false;
   req.attachmentsEnabled = Boolean(req.attachmentsEnabled);
+  req.queryTemplate = req.queryTemplate || '';
   return req;
+}
+
+function buildUrlWithQuery_(endpointUrl, queryTemplate, vars) {
+  endpointUrl = String(endpointUrl || '').trim();
+  var parsed = buildQueryStringFromTemplate_(queryTemplate, vars || {});
+  var qs = parsed.queryString;
+  var warnings = parsed.warnings;
+  if (!qs) return { url: endpointUrl, warnings: warnings };
+
+  var hashIdx = endpointUrl.indexOf('#');
+  var base = hashIdx >= 0 ? endpointUrl.slice(0, hashIdx) : endpointUrl;
+  var frag = hashIdx >= 0 ? endpointUrl.slice(hashIdx) : '';
+
+  var sep = '?';
+  if (base.indexOf('?') >= 0) sep = '&';
+  if (base.slice(-1) === '?' || base.slice(-1) === '&') sep = '';
+
+  return { url: base + sep + qs + frag, warnings: warnings };
+}
+
+function buildQueryStringFromTemplate_(text, vars) {
+  var warnings = [];
+  var pairs = [];
+  var lines = String(text || '').split(/\r?\n/);
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = String(lines[i] || '').trim();
+    if (!line) continue;
+    if (line.indexOf('#') === 0) continue;
+
+    var idx = line.indexOf('=');
+    if (idx <= 0) {
+      warnings.push('Query 형식 오류(= 없음): ' + line);
+      continue;
+    }
+
+    var rawKey = line.slice(0, idx).trim();
+    var rawValue = line.slice(idx + 1).trim();
+    var key = renderTemplate_(rawKey, vars).trim();
+    var value = renderTemplate_(rawValue, vars);
+
+    if (!key) {
+      warnings.push('Query key가 비어있습니다: ' + line);
+      continue;
+    }
+
+    pairs.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(value)));
+  }
+
+  return { queryString: pairs.join('&'), warnings: warnings };
 }
 
 function stripContentTypeHeader_(headers) {
