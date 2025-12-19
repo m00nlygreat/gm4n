@@ -1062,15 +1062,15 @@ function executePickerCard_(req, e, options) {
     }
     if (!snippet) snippet = '(내용 없음)';
 
-    var topLabel = from + ' · ' + when;
+    var metaLabel = from + ' · ' + when;
 
     // Main line: message content preview (bigger / more important)
     var rowText = escapeHtml_(snippet);
     if (isSelected) rowText = '<b>✅ ' + rowText + '</b>';
 
     var row = CardService.newDecoratedText()
-      .setTopLabel(topLabel)
       .setText(rowText)
+      .setBottomLabel(metaLabel)
       .setOnClickAction(
         CardService.newAction()
           .setFunctionName('selectExecMessage')
