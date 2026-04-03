@@ -1,4 +1,5 @@
 // ===== Gm4n (Gmail Add-on) HTTP Request Registry UI (CardService) =====
+var APP_VERSION_ = '19';
 
 // Entry point: ONLY place that directly returns a Card
 function buildAddOn(e) {
@@ -20,7 +21,7 @@ function listRequestsCard(e) {
   card.setHeader(
     CardService.newCardHeader()
       .setTitle('Gm4n')
-      .setSubtitle('메일로 부르는 HTTP 요청')
+      .setSubtitle('메일로 부르는 HTTP 요청 · v' + APP_VERSION_)
   );
 
   card.addSection(buildGmailContextSection_(e));
@@ -1371,10 +1372,11 @@ function runHttpRequest_(req, headersResult, body, vars) {
         }
       }
 
-      var mp = buildMultipartRequest_(payload, files);
+      var multipartHeaders = splitContentTypeHeader_(headers);
+      var mp = buildMultipartRequest_(payload, files, multipartHeaders.contentType);
       options.payload = mp.payload;
       options.contentType = mp.contentType;
-      options.headers = stripContentTypeHeader_(headers);
+      options.headers = multipartHeaders.headers;
     } else {
       if (payload) options.payload = payload;
 
@@ -1526,19 +1528,27 @@ function buildQueryStringFromTemplate_(text, vars) {
   return { queryString: pairs.join('&'), warnings: warnings };
 }
 
-function stripContentTypeHeader_(headers) {
+function splitContentTypeHeader_(headers) {
   var out = {};
+  var contentType = '';
   for (var k in headers) {
     if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
-    if (String(k).toLowerCase() === 'content-type') continue;
+    if (String(k).toLowerCase() === 'content-type') {
+      if (!contentType) contentType = String(headers[k] || '').trim();
+      continue;
+    }
     out[k] = headers[k];
   }
-  return out;
+  return {
+    headers: out,
+    contentType: contentType
+  };
 }
 
-function buildMultipartRequest_(bodyText, blobs) {
+function buildMultipartRequest_(bodyText, blobs, bodyContentType) {
   var boundary = 'gm4n_' + Utilities.getUuid().replace(/-/g, '');
   var crlf = '\r\n';
+  var resolvedBodyContentType = String(bodyContentType || '').trim() || 'application/json; charset=utf-8';
 
   var bytes = [];
   function pushString(s) {
@@ -1552,7 +1562,7 @@ function buildMultipartRequest_(bodyText, blobs) {
   // Text part: body
   pushString('--' + boundary + crlf);
   pushString('Content-Disposition: form-data; name="body"' + crlf);
-  pushString('Content-Type: application/json; charset=utf-8' + crlf + crlf);
+  pushString('Content-Type: ' + resolvedBodyContentType + crlf + crlf);
   pushString(String(bodyText || ''));
   pushString(crlf);
 
