@@ -1,5 +1,5 @@
 // ===== Gm4n (Gmail Add-on) HTTP Request Registry UI (CardService) =====
-var APP_VERSION_ = '19';
+var APP_VERSION_ = '25';
 
 // Entry point: ONLY place that directly returns a Card
 function buildAddOn(e) {
@@ -263,7 +263,7 @@ function requestFormCard(req, options) {
       CardService.newTextInput()
         .setFieldName('authBearerToken')
         .setTitle('Bearer Token 템플릿')
-        .setHint('예: {{gmail.plainBody}} 또는 고정 토큰')
+        .setHint('예: {{plainBody}} / {{plainBodyJson}} 또는 고정 토큰 (gmail. 생략 가능)')
         .setValue(req.authBearerToken || '')
     );
   } else if (req.authType === 'apiKeyHeader') {
@@ -279,7 +279,7 @@ function requestFormCard(req, options) {
       CardService.newTextInput()
         .setFieldName('authApiKeyValue')
         .setTitle('API Key 값 템플릿')
-        .setHint('예: {{gmail.subject}} 또는 고정 키')
+        .setHint('예: {{subject}} / {{subjectJson}} 또는 고정 키 (gmail. 생략 가능)')
         .setValue(req.authApiKeyValue || '')
     );
   } else if (req.authType === 'basic') {
@@ -304,7 +304,7 @@ function requestFormCard(req, options) {
       CardService.newTextInput()
         .setFieldName('headersTemplate')
         .setTitle('추가 헤더 (1줄 1개, "Key: Value")')
-        .setHint('예: X-Trace-Id: {{gmail.threadId}}')
+        .setHint('예: X-Trace-Id: {{threadId}} 또는 X-From: {{fromJson}} (gmail. 생략 가능)')
         .setMultiline(true)
         .setValue(req.headersTemplate || '')
     );
@@ -318,7 +318,7 @@ function requestFormCard(req, options) {
         .setFieldName('queryTemplate')
         .setTitle('Query Template (Input)')
         .setHint(
-          '1줄 1개: key=value (value는 자동 URL 인코딩) · 변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}}'
+          '1줄 1개: key=value (value는 자동 URL 인코딩) · 변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}}, {{subjectJson}}, {{fromJson}}, {{toJson}}, {{dateJson}}, {{snippetJson}}, {{plainBodyJson}}, {{htmlBodyJson}}, {{threadIdJson}}, {{messageIdJson}} (gmail. 생략 가능)'
         )
         .setMultiline(true)
         .setValue(req.queryTemplate || '')
@@ -346,7 +346,7 @@ function requestFormCard(req, options) {
         .setFieldName('bodyTemplate')
         .setTitle('Body Template (Input)')
         .setHint(
-          '변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}} (gmail. 생략 가능)'
+          '변수: {{subject}}, {{from}}, {{to}}, {{date}}, {{snippet}}, {{plainBody}}, {{htmlBody}}, {{threadId}}, {{messageId}}, {{subjectJson}}, {{fromJson}}, {{toJson}}, {{dateJson}}, {{snippetJson}}, {{plainBodyJson}}, {{htmlBodyJson}}, {{threadIdJson}}, {{messageIdJson}} (gmail. 생략 가능)'
         )
         .setMultiline(true)
         .setValue(req.bodyTemplate || (isEdit ? '' : '{"subject":"{{subject}}"}'))
@@ -414,6 +414,7 @@ function requestFormCard(req, options) {
   if (body) card.addSection(body);
   if (previewSection) card.addSection(previewSection);
   if (executionSection) card.addSection(executionSection);
+  card.addSection(buildTemplateValidationSection_(req));
   card.addSection(actions);
 
   return card.build();
@@ -425,6 +426,15 @@ function saveRequest(e) {
   var base = loadBaseRequestForEvent_(e);
   var req = buildRequestFromFormInput_(e, base);
   req = normalizeRequest_(req);
+  var syntaxIssues = collectTemplateSyntaxIssues_(req);
+  if (syntaxIssues.length) {
+    return CardService.newActionResponseBuilder()
+      .setNavigation(CardService.newNavigation().updateCard(requestFormCard(req)))
+      .setNotification(
+        CardService.newNotification().setText('저장 실패: 템플릿 문법 오류 ' + syntaxIssues.length + '개')
+      )
+      .build();
+  }
   var id = saveRequest_(req);
   var summaryParts = [];
   if (req.authType && req.authType !== 'none') summaryParts.push('인증: ' + req.authType);
@@ -620,6 +630,8 @@ function gmailVarsFromEvent_(e) {
   var threadId = getThreadIdFromEvent_(e);
   vars['gmail.threadId'] = threadId || '';
   vars.threadId = vars['gmail.threadId'];
+  vars['gmail.threadIdJson'] = jsonStringEscape_(vars['gmail.threadId']);
+  vars.threadIdJson = vars['gmail.threadIdJson'];
 
   if (!threadId) {
     vars._error = '현재 컨텍스트에서 Gmail threadId를 찾지 못했습니다.';
@@ -640,6 +652,8 @@ function gmailVarsFromEvent_(e) {
 
   vars['gmail.messageId'] = messageId || '';
   vars.messageId = vars['gmail.messageId'];
+  vars['gmail.messageIdJson'] = jsonStringEscape_(vars['gmail.messageId']);
+  vars.messageIdJson = vars['gmail.messageIdJson'];
   if (!messageId) {
     vars._error = '스레드 안에서 메시지를 찾지 못했습니다.';
     return vars;
@@ -662,6 +676,20 @@ function gmailVarsFromEvent_(e) {
     vars.plainBody = vars['gmail.plainBody'];
     vars.htmlBody = vars['gmail.htmlBody'];
     vars.snippet = vars['gmail.snippet'];
+    vars['gmail.subjectJson'] = jsonStringEscape_(vars['gmail.subject']);
+    vars['gmail.fromJson'] = jsonStringEscape_(vars['gmail.from']);
+    vars['gmail.toJson'] = jsonStringEscape_(vars['gmail.to']);
+    vars['gmail.dateJson'] = jsonStringEscape_(vars['gmail.date']);
+    vars['gmail.plainBodyJson'] = jsonStringEscape_(vars['gmail.plainBody']);
+    vars['gmail.htmlBodyJson'] = jsonStringEscape_(vars['gmail.htmlBody']);
+    vars['gmail.snippetJson'] = jsonStringEscape_(vars['gmail.snippet']);
+    vars.subjectJson = vars['gmail.subjectJson'];
+    vars.fromJson = vars['gmail.fromJson'];
+    vars.toJson = vars['gmail.toJson'];
+    vars.dateJson = vars['gmail.dateJson'];
+    vars.plainBodyJson = vars['gmail.plainBodyJson'];
+    vars.htmlBodyJson = vars['gmail.htmlBodyJson'];
+    vars.snippetJson = vars['gmail.snippetJson'];
   } catch (err) {
     vars._error = '메일 내용을 불러오지 못했습니다: ' + String(err && err.message ? err.message : err);
   }
@@ -1166,10 +1194,87 @@ function makeSnippet_(plainBody) {
 }
 
 function renderTemplate_(template, vars) {
-  return String(template).replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, function (_, key) {
+  return String(template).replace(/\{\{\s*([a-zA-Z0-9_.\-]+)\s*\}\}/g, function (_, key) {
     if (Object.prototype.hasOwnProperty.call(vars, key)) return String(vars[key]);
     return '';
   });
+}
+
+function buildTemplateValidationSection_(req) {
+  var section = CardService.newCardSection().setHeader('템플릿 문법 검사');
+  var issues = collectTemplateSyntaxIssues_(req);
+  if (!issues.length) {
+    section.addWidget(CardService.newTextParagraph().setText('문법 문제 없음'));
+    return section;
+  }
+
+  var lines = ['오류 ' + issues.length + '개'];
+  for (var i = 0; i < issues.length; i++) lines.push('- ' + issues[i]);
+  section.addWidget(
+    CardService.newTextParagraph().setText(escapeHtml_(lines.join('\n')).replace(/\n/g, '<br/>'))
+  );
+  return section;
+}
+
+function collectTemplateSyntaxIssues_(req) {
+  var issues = [];
+  req = req || {};
+  var method = String(req.method || 'POST').toUpperCase();
+
+  if (req.authType === 'bearer') collectTemplateSyntaxIssuesFromText_(issues, 'Bearer Token', req.authBearerToken);
+  if (req.authType === 'apiKeyHeader') {
+    collectTemplateSyntaxIssuesFromText_(issues, 'API Key Header Name', req.authApiKeyHeaderName);
+    collectTemplateSyntaxIssuesFromText_(issues, 'API Key Value', req.authApiKeyValue);
+  }
+  if (req.authType === 'basic') {
+    collectTemplateSyntaxIssuesFromText_(issues, 'Basic Username', req.authBasicUsername);
+    collectTemplateSyntaxIssuesFromText_(issues, 'Basic Password', req.authBasicPassword);
+  }
+  if (req.headersEnabled) collectTemplateSyntaxIssuesFromText_(issues, '추가 헤더', req.headersTemplate);
+  if (method === 'GET') collectTemplateSyntaxIssuesFromText_(issues, 'Query Template', req.queryTemplate);
+  if (method === 'POST') collectTemplateSyntaxIssuesFromText_(issues, 'Body Template', req.bodyTemplate);
+
+  return issues;
+}
+
+function collectTemplateSyntaxIssuesFromText_(issues, fieldName, text) {
+  text = String(text || '');
+  if (!text) return;
+
+  var cursor = 0;
+  while (cursor < text.length) {
+    var open = text.indexOf('{{', cursor);
+    var close = text.indexOf('}}', cursor);
+
+    if (close !== -1 && (open === -1 || close < open)) {
+      issues.push(fieldName + ': 닫는 토큰(}})이 먼저 있습니다.');
+      cursor = close + 2;
+      continue;
+    }
+    if (open === -1) break;
+
+    close = text.indexOf('}}', open + 2);
+    if (close === -1) {
+      issues.push(fieldName + ': 여는 토큰({{)에 대응되는 닫는 토큰(}})이 없습니다.');
+      break;
+    }
+
+    var raw = text.slice(open + 2, close);
+    var key = raw.trim();
+    if (!key) {
+      issues.push(fieldName + ': 빈 치환 키는 허용되지 않습니다.');
+    } else if (/\s/.test(key)) {
+      issues.push(fieldName + ': 치환 키 내부 공백/줄바꿈은 허용되지 않습니다. (' + key + ')');
+    } else if (!/^[a-zA-Z0-9_.-]+$/.test(key)) {
+      issues.push(fieldName + ': 치환 키에 허용되지 않는 문자가 있습니다. (' + key + ')');
+    }
+
+    cursor = close + 2;
+  }
+}
+
+function jsonStringEscape_(value) {
+  return JSON.stringify(String(value == null ? '' : value)).slice(1, -1);
 }
 
 function renderHeadersTemplate_(req, vars) {
@@ -1373,6 +1478,10 @@ function runHttpRequest_(req, headersResult, body, vars) {
       }
 
       var multipartHeaders = splitContentTypeHeader_(headers);
+      var bodyContentType = String(multipartHeaders.contentType || '').trim() || 'application/json; charset=utf-8';
+      var normalizedBody = normalizeJsonPayloadIfNeeded_(payload, bodyContentType);
+      if (normalizedBody.error) return normalizedBody.error;
+      payload = normalizedBody.payload;
       var mp = buildMultipartRequest_(payload, files, multipartHeaders.contentType);
       options.payload = mp.payload;
       options.contentType = mp.contentType;
@@ -1381,16 +1490,24 @@ function runHttpRequest_(req, headersResult, body, vars) {
       if (payload) options.payload = payload;
 
       var hasContentType = false;
+      var contentType = '';
       for (var k in headers) {
         if (!Object.prototype.hasOwnProperty.call(headers, k)) continue;
         if (String(k).toLowerCase() === 'content-type') {
           hasContentType = true;
+          contentType = String(headers[k] || '').trim();
           break;
         }
       }
       if (!hasContentType && payload) {
         options.contentType = 'application/json; charset=utf-8';
+        contentType = options.contentType;
       }
+
+      var normalizedPayload = normalizeJsonPayloadIfNeeded_(payload, contentType);
+      if (normalizedPayload.error) return normalizedPayload.error;
+      payload = normalizedPayload.payload;
+      if (payload) options.payload = payload;
     }
   }
 
@@ -1526,6 +1643,94 @@ function buildQueryStringFromTemplate_(text, vars) {
   }
 
   return { queryString: pairs.join('&'), warnings: warnings };
+}
+
+function isJsonContentType_(contentType) {
+  var ct = String(contentType || '').toLowerCase();
+  return ct.indexOf('application/json') >= 0 || ct.indexOf('+json') >= 0;
+}
+
+function normalizeJsonPayloadIfNeeded_(payload, contentType) {
+  var text = String(payload || '');
+  if (!text.trim()) return { payload: text, error: '' };
+  if (!isJsonContentType_(contentType)) return { payload: text, error: '' };
+
+  try {
+    JSON.parse(text);
+    return { payload: text, error: '' };
+  } catch (err) {
+    var sanitized = escapeControlCharsInJsonStrings_(text);
+    if (sanitized.changed) {
+      try {
+        JSON.parse(sanitized.text);
+        return { payload: sanitized.text, error: '' };
+      } catch (ignored) {
+        // keep original parse error message below
+      }
+    }
+
+    var msg = String(err && err.message ? err.message : err);
+    return {
+      payload: text,
+      error: [
+        '[오류] Body JSON이 유효하지 않습니다.',
+        msg,
+        '',
+        '힌트: JSON 문자열 필드는 {{...Json}} 변수를 사용하세요. 예: {{plainBodyJson}}, {{fromJson}}'
+      ].join('\n')
+    };
+  }
+}
+
+function escapeControlCharsInJsonStrings_(text) {
+  var out = [];
+  var inString = false;
+  var escaped = false;
+  var changed = false;
+
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    var code = text.charCodeAt(i);
+
+    if (!inString) {
+      out.push(ch);
+      if (ch === '"') inString = true;
+      continue;
+    }
+
+    if (escaped) {
+      out.push(ch);
+      escaped = false;
+      continue;
+    }
+
+    if (ch === '\\') {
+      out.push(ch);
+      escaped = true;
+      continue;
+    }
+
+    if (ch === '"') {
+      out.push(ch);
+      inString = false;
+      continue;
+    }
+
+    if (code < 0x20) {
+      changed = true;
+      if (code === 8) out.push('\\b');
+      else if (code === 9) out.push('\\t');
+      else if (code === 10) out.push('\\n');
+      else if (code === 12) out.push('\\f');
+      else if (code === 13) out.push('\\r');
+      else out.push('\\u' + ('000' + code.toString(16)).slice(-4));
+      continue;
+    }
+
+    out.push(ch);
+  }
+
+  return { text: out.join(''), changed: changed };
 }
 
 function splitContentTypeHeader_(headers) {
